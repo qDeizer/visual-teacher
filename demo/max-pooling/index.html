@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Ders</title>
+<link rel="stylesheet" href="katex/katex.min.css">
+<style>
+  :root { --zemin:#101418; --yazi:#e9e6df; --soluk:rgba(233,230,223,.55); --cizgi:rgba(233,230,223,.12); --vurgu:#e9b44c; }
+  :root.acik { --yazi:#1c1d21; --soluk:rgba(28,29,33,.55); --cizgi:rgba(28,29,33,.14); }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html,body { margin:0; height:100%; overflow:hidden; background:var(--zemin); color:var(--yazi);
+    font:15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  #uyg { display:grid; grid-template-rows:auto 1fr auto; height:100vh; }
+  /* üst şerit: ince, gizlenebilir */
+  #ust { display:flex; align-items:center; gap:14px; padding:6px 16px; border-bottom:1px solid var(--cizgi);
+    font-size:13px; color:var(--soluk); min-height:34px; }
+  #ust.gizli { display:none; }
+  #baslik { color:var(--yazi); font-weight:600; white-space:nowrap; }
+  #bolumler { display:flex; gap:4px; flex-wrap:nowrap; overflow:hidden; flex:1; }
+  #bolumler button { all:unset; cursor:pointer; padding:2px 9px; border-radius:3px; white-space:nowrap; }
+  #bolumler button:hover { color:var(--yazi); }
+  #bolumler button.etkin { color:var(--yazi); box-shadow:inset 0 -2px 0 var(--vurgu); }
+  .kucuk { all:unset; cursor:pointer; padding:2px 8px; border-radius:3px; color:var(--soluk); }
+  .kucuk:hover { color:var(--yazi); }
+  #ustAc { position:fixed; top:4px; right:8px; z-index:5; font-size:12px; opacity:.35; }
+  #ustAc:hover { opacity:1; }
+  /* sahne: mantıksal 1600x900, pencereye sığacak şekilde ölçeklenir; içerik değişse de boyutu değişmez */
+  #gorus { position:relative; overflow:hidden; }
+  #sahne { position:absolute; left:50%; top:50%; width:1600px; height:900px; transform-origin:0 0; overflow:hidden; }
+  #dunya, #ustKatman { position:absolute; left:0; top:0; width:1600px; height:900px; }
+  #ustKatman { pointer-events:none; overflow:visible; }
+  .vt-formul { position:absolute; white-space:nowrap; line-height:1.2; }
+  .vt-formul .katex-display { margin:0; }
+  /* alt şerit: sabit yükseklik, anlatım uzasa da sahne oynamaz */
+  #alt { height:118px; display:grid; grid-template-columns:1fr auto; gap:28px; align-items:center;
+    padding:10px 22px 12px; border-top:1px solid var(--cizgi); }
+  #anlatim { font-size:19px; line-height:1.45; max-height:96px; overflow:auto; max-width:1180px; }
+  #anlatim .ipucu { color:var(--soluk); font-size:15px; }
+  #kumanda { display:grid; gap:6px; justify-items:end; font-size:12px; color:var(--soluk); }
+  #tuslar { display:flex; gap:6px; align-items:center; }
+  #tuslar button { all:unset; cursor:pointer; width:38px; height:30px; text-align:center; border:1px solid var(--cizgi);
+    border-radius:4px; font-size:16px; color:var(--yazi); }
+  #tuslar button:hover { border-color:var(--soluk); }
+  #tuslar button:disabled { opacity:.3; cursor:default; }
+  #sayac { min-width:64px; text-align:center; font-variant-numeric:tabular-nums; }
+  #hizSatir { display:flex; gap:8px; align-items:center; }
+  #hiz { width:110px; accent-color:var(--vurgu); }
+  #ilerleme { position:absolute; left:0; bottom:0; height:2px; background:var(--vurgu); opacity:.7; width:0; }
+  #hata { position:fixed; inset:auto 12px 130px 12px; background:#7a1f1f; color:#fff; padding:10px 14px; font:13px/1.4 Consolas,monospace;
+    white-space:pre-wrap; display:none; z-index:9; }
+</style>
+</head>
+<body>
+<div id="uyg">
+  <div id="ust">
+    <span id="baslik"></span>
+    <div id="bolumler"></div>
+    <button class="kucuk" id="baska" hidden title="Aynı dersi başka değerlerle kur">başka değerlerle</button>
+    <button class="kucuk" id="ustKapat" title="Şeridi gizle (H)">gizle</button>
+  </div>
+  <button class="kucuk" id="ustAc" hidden title="Şeridi göster (H)">☰</button>
+  <div id="gorus"><div id="sahne"><div id="dunya"></div><svg id="ustKatman" viewBox="0 0 1600 900" width="1600" height="900"></svg></div><div id="ilerleme"></div></div>
+  <div id="alt">
+    <div id="anlatim"></div>
+    <div id="kumanda">
+      <div id="tuslar">
+        <button id="geri" title="Geri (←)">‹</button>
+        <span id="sayac"></span>
+        <button id="ileri" title="İleri (→ ya da boşluk)">›</button>
+      </div>
+      <div id="hizSatir"><span>hız</span><input id="hiz" type="range" min="0.25" max="2" step="0.25" value="1"><span id="hizYazi">1×</span></div>
+    </div>
+  </div>
+</div>
+<div id="hata"></div>
+<script src="gsap.min.js"></script>
+<script src="katex/katex.min.js"></script>
+<script>
+/* Kabuk: gezinme, hız, yerleşim. Dersin içeriği ders.js'te VT.ders({...}) ile tanımlanır. BU DOSYA DEĞİŞTİRİLMEZ. */
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const sahne = $("sahne"), dunya = $("dunya"), ust = $("ustKatman"), gorus = $("gorus");
+  gsap.defaults({ lazy: false });   /* kutu() ölçümü için: tween değerleri hemen yazılsın */
+  let tanim = null, girdi = {}, tl = null, adimlar = [], bolumler = [], konum = 0, oynayan = null, hiz = 1;
+  const hatalar = [];
+  function hataGoster(m) { hatalar.push(String(m)); $("hata").style.display = "block"; $("hata").textContent = hatalar.join("\n"); }
+  window.addEventListener("error", (e) => hataGoster(e.message + (e.filename ? "  (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : "")));
+  window.addEventListener("unhandledrejection", (e) => hataGoster("Promise: " + (e.reason && e.reason.message || e.reason)));
+
+  function olcekle() {
+    const o = Math.min(gorus.clientWidth / 1600, gorus.clientHeight / 900);
+    sahne.style.transform = "scale(" + o + ") translate(-50%,-50%)";
+  }
+  window.addEventListener("resize", olcekle);
+
+  function kur() {
+    if (oynayan) { oynayan.kill(); oynayan = null; }
+    if (tl) tl.kill();
+    dunya.replaceChildren(); ust.replaceChildren(); adimlar = []; bolumler = [];
+    tl = gsap.timeline({ paused: true });
+    let sonBolum = -1, varlikKatman = null;
+    const SVGNS = "http://www.w3.org/2000/svg";
+    const sonMetin = new Map();
+    const api = {
+      sahne: dunya, ust, tl, girdi,
+      /* LaTeX formülünü gerçek matematik dizgisiyle sahneye koyar; (x, y) formülün merkezidir. Yuvalar: \htmlClass{ad}{...} */
+      formul(latex, o = {}) {
+        const el = document.createElement("div"); el.className = "vt-formul";
+        el.style.left = (o.x ?? 800) + "px"; el.style.top = (o.y ?? 450) + "px"; el.style.fontSize = (o.boyut ?? 44) + "px"; if (o.renk) el.style.color = o.renk;
+        try { katex.render(latex, el, { displayMode: true, throwOnError: true, trust: true, strict: "ignore", output: "html" }); }
+        catch (e) { throw new Error("formul(): LaTeX hatası: " + e.message); }
+        dunya.appendChild(el); gsap.set(el, { xPercent: -50, yPercent: -50 });
+        return el;
+      },
+      /* Öğenin sahne koordinatlarındaki (1600x900) kutusu; zaman çizelgesine o ana kadar eklenen her şey oynamış haliyle ölçülür. */
+      kutu(el) {
+        tl.time(tl.duration(), false);
+        const s = sahne.getBoundingClientRect(), r = el.getBoundingClientRect(), k = s.width / 1600;
+        tl.time(0, false);
+        const x = (r.left - s.left) / k, y = (r.top - s.top) / k, w = r.width / k, h = r.height / k;
+        return { x, y, w, h, cx: x + w / 2, cy: y + h / 2 };
+      },
+      /* Yazıyı bir anda değiştirir; ileri-geri sarmada doğru kalır. (tl.set ile textContent vermek, içinde sayı olan
+         yazılarda GSAP'in rakamları ara değerlemesi yüzünden bozuk metin üretiyor.) */
+      metin(el, yeni, konum) {
+        if (!sonMetin.has(el)) sonMetin.set(el, el.textContent);
+        const eski = sonMetin.get(el), o = { t: 0 }; yeni = String(yeni); sonMetin.set(el, yeni);
+        tl.to(o, { t: 1, duration: 0.001, ease: "none", onUpdate() { el.textContent = o.t >= 1 ? yeni : eski; } }, konum);
+      },
+      /* Hazır çizimi (varliklar.js) sahneye koyar: (x, y) sol üst köşe, genislik çizilen genişlik. Dönen öğe dış <g>'dir;
+         yerleştirme (translate+scale) iç <g>'dedir, böylece dış <g>'ye uygulanan GSAP dönüşümleri yerleşimi bozmaz. */
+      varlik(ad, o = {}) {
+        const V = window.VT_VARLIK || {};
+        if (!V[ad]) throw new Error('varlik(): "' + ad + '" adlı çizim yok. Var olanlar: ' + (Object.keys(V).join(", ") || "(hiçbiri)"));
+        const A = V[ad], hal = o.hal === undefined || o.hal === null ? A.ilk : o.hal;
+        if (!Object.prototype.hasOwnProperty.call(A.haller, hal)) throw new Error('varlik(): "' + ad + '" çiziminde "' + hal + '" hali yok. Haller: ' + Object.keys(A.haller).map((h) => '"' + h + '"').join(", "));
+        let kap = o.icine;
+        if (!kap) {
+          if (!varlikKatman) {
+            varlikKatman = document.createElementNS(SVGNS, "svg");
+            varlikKatman.setAttribute("viewBox", "0 0 1600 900"); varlikKatman.setAttribute("width", "1600"); varlikKatman.setAttribute("height", "900");
+            varlikKatman.style.cssText = "position:absolute;left:0;top:0;overflow:visible;pointer-events:none";
+            dunya.appendChild(varlikKatman);
+          }
+          kap = varlikKatman;
+        }
+        const k = (o.genislik === undefined ? A.w : o.genislik) / A.w;
+        const dis = document.createElementNS(SVGNS, "g"), ic = document.createElementNS(SVGNS, "g");
+        ic.setAttribute("transform", "translate(" + ((o.x || 0) - (A.ox || 0) * k) + " " + ((o.y || 0) - (A.oy || 0) * k) + ") scale(" + k + ")");
+        ic.innerHTML = A.haller[hal];
+        dis.appendChild(ic); kap.appendChild(dis);
+        dis.__vt = { ad, hal, ic };
+        return dis;
+      },
+      /* Yerleştirilmiş çizimi başka bir haline akıtır: her öğenin öznitelikleri (d, fill, …) hedef halin değerlerine gider.
+         Yalnız tween kullanır (ileri-geri sarmada doğru). */
+      halGecis(el, hal, o = {}, konum) {
+        const d = el && el.__vt;
+        if (!d) throw new Error("halGecis(): ilk bağımsız değişken varlik()'ten dönen öğe olmalı");
+        const A = window.VT_VARLIK[d.ad];
+        if (!Object.prototype.hasOwnProperty.call(A.haller, hal)) throw new Error('halGecis(): "' + d.ad + '" çiziminde "' + hal + '" hali yok. Haller: ' + Object.keys(A.haller).map((h) => '"' + h + '"').join(", "));
+        const sure = o.duration === undefined ? 0.9 : o.duration, ease = o.ease || "power2.inOut";
+        const ayristir = (m) => { const g = document.createElementNS(SVGNS, "g"); g.innerHTML = m; return [...g.querySelectorAll("*")]; };
+        const akmaz = A.akmaz || {};
+        if (akmaz[d.hal] || akmaz[hal]) {
+          /* Yapısı ilk haldekiyle tutmayan hal: öznitelik akıtılamaz, aynı yerde çapraz solma yapılır. Hedef halin YENİ iç grubu (gizli) kurulur;
+             eskisi 0'a, yenisi 1'e gider. Gizli grupların parçaları (data-parca) el.querySelector ile bulunmaz: bu bir sınırdır. */
+          const yeni = document.createElementNS(SVGNS, "g");
+          yeni.setAttribute("transform", d.ic.getAttribute("transform")); yeni.innerHTML = A.haller[hal];
+          d.ic.parentNode.appendChild(yeni); gsap.set(yeni, { autoAlpha: 0 });
+          const solma = gsap.timeline();
+          solma.to(d.ic, { autoAlpha: 0, duration: sure, ease }, 0).to(yeni, { autoAlpha: 1, duration: sure, ease }, 0);
+          d.ic = yeni; d.hal = hal;
+          tl.add(solma, konum);
+          return solma;
+        }
+        const canli = [...d.ic.querySelectorAll("*")], kaynak = ayristir(A.haller[d.hal]), hedef = ayristir(A.haller[hal]);
+        if (kaynak.length !== hedef.length || canli.length !== hedef.length) throw new Error('halGecis(): "' + d.ad + '" çiziminin "' + d.hal + '" ve "' + hal + '" hallerinde öğe sayısı farklı (' + kaynak.length + " / " + hedef.length + ")");
+        const sab = (v) => v.replace(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|-?\d*\.?\d+(?:e[-+]?\d+)?/g, "#");
+        const alt = gsap.timeline();
+        let n = 0;
+        hedef.forEach((h, i) => {
+          if (h.tagName !== kaynak[i].tagName) throw new Error('halGecis(): "' + d.ad + '" çiziminde ' + (i + 1) + ". öğe farklı türde: <" + kaynak[i].tagName + "> / <" + h.tagName + ">");
+          const bas = {}, son = {}, an = {};
+          for (const a of h.attributes) {
+            const e = kaynak[i].getAttribute(a.name);
+            if (e === a.value) continue;
+            if (e !== null && sab(e) === sab(a.value)) { bas[a.name] = e; son[a.name] = a.value; }
+            else an[a.name] = a.value;                    /* yapı farklı (sayı sayısı, none ↔ renk…): geçişin sonunda anında */
+          }
+          if (Object.keys(son).length) { alt.fromTo(canli[i], { attr: bas }, { attr: son, duration: sure, ease, immediateRender: false }, 0); n++; }
+          if (Object.keys(an).length) alt.set(canli[i], { attr: an }, sure);
+        });
+        alt.to({}, { duration: sure }, 0);               /* alt zaman çizelgesinin uzunluğu = sure */
+        d.hal = hal;
+        tl.add(alt, konum);
+        return alt;
+      },
+      bolum(ad) { bolumler.push({ ad: String(ad), ilk: adimlar.length }); sonBolum = bolumler.length - 1; },
+      /* Adımlar arasına 0,02 sn boşluk konur; bir adımın sonu boşluğun ortasıdır. Böylece yeni adımın en başındaki
+         tl.set(...) önceki adımın son karesine sızmaz. */
+      adim(metin) { const once = tl.duration(); tl.to({}, { duration: 0.02 }); adimlar.push({ onceSon: once + 0.01, bas: tl.duration(), metin: String(metin), bolum: sonBolum }); }
+    };
+    tanim.kur(api);
+    adimlar.forEach((a, i) => { a.son = i + 1 < adimlar.length ? adimlar[i + 1].onceSon : tl.duration(); });
+    tl.pause(0, false);
+    $("baslik").textContent = tanim.baslik || "";
+    document.title = tanim.baslik || "Ders";
+    const kutu = $("bolumler"); kutu.replaceChildren();
+    bolumler.forEach((b, i) => { const d = document.createElement("button"); d.textContent = b.ad; d.onclick = () => VT.git(b.ilk, true); kutu.appendChild(d); });
+    $("baska").hidden = typeof tanim.yeniGirdi !== "function";
+  }
+  /* konum: 0 = başlangıç, k = k. adımın bittiği an */
+  function zaman(k) { return k <= 0 ? 0 : adimlar[k - 1].son; }
+  function ciz() {
+    const a = adimlar[Math.max(konum, 1) - 1];
+    $("anlatim").innerHTML = "";
+    if (konum === 0) { const s = document.createElement("span"); s.className = "ipucu"; s.textContent = "Başlamak için → tuşuna ya da ok düğmesine bas."; $("anlatim").appendChild(s); }
+    else $("anlatim").textContent = a.metin;
+    $("sayac").textContent = konum + " / " + adimlar.length;
+    $("geri").disabled = konum === 0; $("ileri").disabled = konum >= adimlar.length && !oynayan;
+    $("ilerleme").style.width = (adimlar.length ? (konum / adimlar.length) * 100 : 0) + "%";
+    const etkin = konum ? adimlar[konum - 1].bolum : -1;
+    [...$("bolumler").children].forEach((d, i) => d.classList.toggle("etkin", i === etkin));
+  }
+  function dur() { if (oynayan) { oynayan.kill(); oynayan = null; } }
+  function ileri() {
+    if (oynayan) { dur(); tl.pause(zaman(konum), false); ciz(); return; }   // oynarken basılırsa adımı hemen bitir
+    if (konum >= adimlar.length) return;
+    konum += 1; ciz();
+    oynayan = tl.tweenTo(zaman(konum), { ease: "none", onComplete() { oynayan = null; ciz(); } });
+    oynayan.timeScale(hiz);
+  }
+  function geri() {
+    if (oynayan) { dur(); konum -= 1; tl.pause(zaman(konum), false); ciz(); return; }  // oynarken basılırsa adımın başına dön
+    if (konum === 0) return;
+    konum -= 1; tl.pause(zaman(konum), false); ciz();
+  }
+  const VT = window.VT = {
+    hazir: false,
+    ders(t) { tanim = t; },
+    git(k, oynat) { dur(); k = Math.max(0, Math.min(adimlar.length, k)); konum = k; tl.pause(zaman(k), false); ciz(); if (oynat) ileri(); },
+    yenile(yeni) { Object.assign(girdi, yeni || {}); const k = konum; kur(); konum = Math.min(k, adimlar.length); tl.pause(zaman(konum), false); ciz(); },
+    girdi() { return girdi; },
+    konum() { return konum; },
+    adimlar() { return adimlar.map((a) => ({ bas: a.bas, son: a.son, metin: a.metin, bolum: a.bolum >= 0 ? bolumler[a.bolum].ad : "" })); },
+    zamanaGit(t) { dur(); tl.pause(t, false); },
+    hatalar() { return hatalar.slice(); }
+  };
+  $("ileri").onclick = ileri; $("geri").onclick = geri;
+  $("hiz").oninput = (e) => { hiz = +e.target.value; $("hizYazi").textContent = hiz + "×"; if (oynayan) oynayan.timeScale(hiz); };
+  function ustDegis() { const g = $("ust").classList.toggle("gizli"); $("ustAc").hidden = !g; olcekle(); }
+  $("ustKapat").onclick = ustDegis; $("ustAc").onclick = ustDegis;
+  $("baska").onclick = () => VT.yenile(tanim.yeniGirdi(girdi));
+  window.addEventListener("keydown", (e) => {
+    if (e.target.matches("input,textarea,select")) return;
+    if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); ileri(); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); geri(); }
+    else if (e.key === "h" || e.key === "H") ustDegis();
+  });
+  window.addEventListener("DOMContentLoaded", () => {
+    if (!tanim) { hataGoster("ders.js VT.ders({...}) çağırmadı."); return; }
+    if (tanim.zemin) document.documentElement.style.setProperty("--zemin", tanim.zemin);
+    if (tanim.vurgu) document.documentElement.style.setProperty("--vurgu", tanim.vurgu);
+    document.documentElement.classList.toggle("acik", tanim.koyu === false);
+    girdi = Object.assign({}, tanim.girdi || {});
+    olcekle();
+    try { kur(); ciz(); VT.hazir = true; } catch (err) { hataGoster(err && err.stack || err); }
+  });
+})();
+</script>
+<script src="varliklar.js"></script>
+<script src="ders.js"></script>
+</body>
+</html>
